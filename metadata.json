@@ -1,0 +1,6 @@
+{
+  "name": "Datala Greens — Interactive 3D Plot Masterplan",
+  "description": "Interactive 2D/3D digital plot masterplan for Proposed Residential Layout Kh. No. 286/2/64 & 286/2/65, Mouza Datala, Chandrapur with live plot availability, specifications, gallery, location, and admin portal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

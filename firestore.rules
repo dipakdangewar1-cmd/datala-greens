@@ -1,0 +1,157 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'dipakdangewar@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints (Synchronized with firebase-blueprint.json) ---
+    function isValidPlotData(data) {
+      return data.plotNumber is number &&
+        data.plotNumber >= 1 &&
+        data.plotNumber <= 59 &&
+        data.status is string &&
+        data.status.size() <= 16 &&
+        data.status in ['available', 'booked', 'sold'] &&
+        data.ratePerSqFt is number &&
+        data.ratePerSqFt >= 100 &&
+        data.ratePerSqFt <= 50000 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 240)) &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time &&
+        data.updatedBy is string &&
+        data.updatedBy.size() <= 128 &&
+        data.updatedBy == request.auth.uid;
+    }
+
+    function isValidPlotCreate(data) {
+      return data.keys().hasAll(['plotNumber', 'status', 'ratePerSqFt', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['plotNumber', 'status', 'ratePerSqFt', 'notes', 'updatedAt', 'updatedBy']) &&
+        isValidPlotData(data);
+    }
+
+    function isValidSettingsData(data) {
+      return data.keys().hasAll(['projectName', 'whatsappNumber', 'phoneNumber', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['projectName', 'whatsappNumber', 'phoneNumber', 'updatedAt', 'updatedBy']) &&
+        data.projectName is string &&
+        data.projectName.size() >= 2 &&
+        data.projectName.size() <= 80 &&
+        data.whatsappNumber is string &&
+        data.whatsappNumber.size() <= 15 &&
+        data.whatsappNumber.matches('^[0-9]{10,15}$') &&
+        data.phoneNumber is string &&
+        data.phoneNumber.size() >= 8 &&
+        data.phoneNumber.size() <= 24 &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time &&
+        data.updatedBy is string &&
+        data.updatedBy.size() <= 128 &&
+        data.updatedBy == request.auth.uid;
+    }
+
+    function isValidInquiryCreate(data) {
+      return data.keys().hasAll(['buyerName', 'buyerPhone', 'plotNumber', 'createdAt']) &&
+        data.keys().hasOnly(['buyerName', 'buyerPhone', 'plotNumber', 'message', 'createdAt']) &&
+        data.buyerName is string &&
+        data.buyerName.size() >= 2 &&
+        data.buyerName.size() <= 80 &&
+        data.buyerPhone is string &&
+        data.buyerPhone.size() >= 8 &&
+        data.buyerPhone.size() <= 20 &&
+        data.buyerPhone.matches('^[+0-9\\s\\-]{8,20}$') &&
+        data.plotNumber is number &&
+        data.plotNumber >= 0 &&
+        data.plotNumber <= 59 &&
+        (!('message' in data) || (data.message is string && data.message.size() <= 400)) &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function isValidAdminData(data) {
+      return data.keys().hasAll(['email', 'role']) &&
+        data.keys().hasOnly(['email', 'role']) &&
+        data.email is string &&
+        data.email.size() >= 5 &&
+        data.email.size() <= 120 &&
+        data.role is string &&
+        data.role.size() <= 16 &&
+        data.role == 'admin';
+    }
+
+    // --- Collection: /plots/{plotId} (Public Non-PII Plot Availability Catalog) ---
+    match /plots/{plotId} {
+      allow get: if isValidId(plotId);
+      allow list: if resource.data.plotNumber >= 1 && resource.data.plotNumber <= 59;
+      allow create: if isValidId(plotId) && isValidPlotCreate(incoming()) && isAdmin();
+      allow update: if isValidId(plotId) &&
+        isValidPlotData(incoming()) &&
+        incoming().plotNumber == existing().plotNumber &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'ratePerSqFt', 'notes', 'updatedAt', 'updatedBy']) &&
+        isAdmin();
+      allow delete: if isValidId(plotId) && isAdmin();
+    }
+
+    // --- Collection: /settings/{settingId} (Public Display Settings, Admin Editable) ---
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create: if isValidId(settingId) && isValidSettingsData(incoming()) && isAdmin();
+      allow update: if isValidId(settingId) &&
+        isValidSettingsData(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['projectName', 'whatsappNumber', 'phoneNumber', 'updatedAt', 'updatedBy']) &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    // --- Collection: /inquiries/{inquiryId} (PII Protected: Public Write-Only, Admin Read/Delete) ---
+    match /inquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(inquiryId) && isValidInquiryCreate(incoming());
+      allow update: if false;
+      allow delete: if isValidId(inquiryId) && isAdmin();
+    }
+
+    // --- Collection: /admins/{adminUid} (Strict Admin RBAC) ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) && isValidAdminData(incoming()) && isAdmin();
+      allow update: if isValidId(adminUid) &&
+        isValidAdminData(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']) &&
+        isAdmin();
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "entities": {
+    "PlotStatusOverride": {
+      "title": "Plot Status Override",
+      "description": "Live availability status and per-sq.ft pricing override for an individual plot in Datala Greens.",
+      "type": "object",
+      "properties": {
+        "plotNumber": {
+          "type": "number",
+          "description": "Official plot number from 1 to 59."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "booked", "sold"],
+          "maxLength": 16,
+          "description": "Current live sales status of the plot."
+        },
+        "ratePerSqFt": {
+          "type": "number",
+          "description": "Price rate in INR per square foot."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional public note (e.g., Ready for registry, Corner prime)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last status update."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the admin who updated the plot."
+        }
+      },
+      "required": ["plotNumber", "status", "ratePerSqFt", "updatedAt", "updatedBy"]
+    },
+    "ProjectSettings": {
+      "title": "Project Settings",
+      "description": "Editable contact numbers and global pricing settings for the township.",
+      "type": "object",
+      "properties": {
+        "projectName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "pattern": "^[0-9]{10,15}$",
+          "maxLength": 15
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 24
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": ["projectName", "whatsappNumber", "phoneNumber", "updatedAt", "updatedBy"]
+    },
+    "SiteInquiry": {
+      "title": "Site Visit Inquiry",
+      "description": "Buyer callback or site-visit request submitted for a specific plot.",
+      "type": "object",
+      "properties": {
+        "buyerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "buyerPhone": {
+          "type": "string",
+          "pattern": "^[+0-9\\s\\-]{8,20}$",
+          "maxLength": 20
+        },
+        "plotNumber": {
+          "type": "number"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["buyerName", "buyerPhone", "plotNumber", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "Admin User",
+      "description": "Authorized admin UID granted write access to plot inventory and inquiries.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 16
+        }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/plots/{plotId}": {
+      "schema": { "$ref": "#/entities/PlotStatusOverride" },
+      "description": "Live plot status and pricing documents keyed by plot-1 through plot-59."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/ProjectSettings" },
+      "description": "Township-wide contact and display configuration."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/SiteInquiry" },
+      "description": "Private buyer inquiries containing PII, readable only by admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "RBAC lookup documents for authorized project admins."
+    }
+  }
+}
